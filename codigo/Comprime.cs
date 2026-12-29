@@ -47,28 +47,31 @@ class Comprime : Form
         return l;
     }
 
-    readonly Label diz = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    readonly ProgressBar barra = new ProgressBar { Dock = DockStyle.Fill, Style = ProgressBarStyle.Marquee };
-    readonly TextBox feitos = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, TabStop = false };
+    readonly Label diz = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, Margin = new Padding(0) };
+    readonly ProgressBar barra = new ProgressBar { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 14, Margin = new Padding(0, 0, 0, 8), Style = ProgressBarStyle.Marquee };
+    readonly TextBox feitos = new TextBox { BorderStyle = BorderStyle.None, ForeColor = Tela.Texto, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, TabStop = false };
     readonly Button pasta = new Button(), fecha = new Button();
     bool ocupado = true; string ultimo;
 
     Comprime()
     {
-        Text = "Comprimir PDF - Dossiê Pronto"; Font = new Font("Segoe UI", 10f); AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
+        Text = "Comprimir PDF - Dossiê Pronto"; Font = new Font("Segoe UI", 10f);
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
-        ClientSize = new Size(620, 280); MinimumSize = new Size(480, 260); StartPosition = FormStartPosition.CenterScreen; MaximizeBox = false;
-        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
-        foreach (int h in new[] { 30, 24, 0, 48 }) g.RowStyles.Add(h == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, h));
+        ClientSize = new Size(620, 280); MinimumSize = new Size(480, 260); StartPosition = FormStartPosition.CenterScreen; BackColor = Tela.Fundo; ForeColor = Tela.Texto;
+        Load += delegate { Tela.Cabe(this); };
+        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16, 10, 16, 12) };
+        // A linha da barra some quando termina.
+        g.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); g.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); g.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Tela.Botao(pasta, "Abrir pasta", false); Tela.Botao(fecha, "Fechar", false); pasta.Enabled = fecha.Enabled = false;
-        var b = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
+        var b = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
         b.Controls.AddRange(new Control[] { pasta, fecha });
-        g.Controls.Add(diz, 0, 0); g.Controls.Add(barra, 0, 1); g.Controls.Add(feitos, 0, 2); g.Controls.Add(b, 0, 3);
+        g.Controls.Add(diz, 0, 0); g.Controls.Add(barra, 0, 1); var folha = Tela.Moldura(feitos, 0); folha.BackColor = Color.White; folha.Padding = new Padding(8, 6, 0, 6); g.Controls.Add(Tela.Moldura(folha, 0), 0, 2); g.Controls.Add(b, 0, 3);
         Controls.Add(g);
         fecha.Click += delegate { Close(); };
         pasta.Click += delegate { try { Process.Start("explorer.exe", "/select,\"" + ultimo + "\""); } catch (Exception e) { diz.Text = e.Message; } };
         FormClosing += (s, e) => { if (ocupado) { e.Cancel = true; diz.Text = "Espere terminar de comprimir para fechar."; } };
         Shown += delegate { Activate(); var t = new Thread(Trabalha); t.IsBackground = true; t.Start(); };
+        AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
     }
 
     void Trabalha()
@@ -91,7 +94,7 @@ class Comprime : Form
         }
         Invoke((Action)(() =>
         {
-            ocupado = false; barra.Visible = false; fecha.Enabled = true; pasta.Enabled = ultimo != null; fecha.Focus();
+            ocupado = false; barra.Visible = false; diz.ForeColor = bons == n ? Tela.Verde : Tela.Laranja; fecha.Enabled = true; pasta.Enabled = ultimo != null; fecha.Focus();
             diz.Text = bons == n ? (n == 1 ? "PRONTO. O original continua na pasta." : "PRONTO: " + n + " arquivos. Os originais continuam na pasta.") : bons + " de " + n + " comprimidos";
         }));
     }

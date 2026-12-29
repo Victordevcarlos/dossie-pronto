@@ -10,12 +10,14 @@ using System.Windows.Forms;
 
 class Tela : Form
 {
-    static readonly Color Azul = Color.FromArgb(24, 90, 157), Fundo = Color.FromArgb(245, 247, 250), Verde = Color.FromArgb(22, 120, 60),
-        Laranja = Color.FromArgb(176, 90, 0), Cinza = Color.FromArgb(110, 118, 128);
+    // Cores de todas as janelas. Os textos têm contraste de pelo menos 4,5:1 no Fundo e no branco.
+    internal static readonly Color Azul = Color.FromArgb(24, 90, 157), Fundo = Color.FromArgb(245, 247, 250), Verde = Color.FromArgb(22, 120, 60),
+        Laranja = Color.FromArgb(166, 82, 0), Vermelho = Color.FromArgb(176, 40, 30), Texto = Color.FromArgb(28, 34, 42), Cinza = Color.FromArgb(88, 96, 106),
+        Borda = Color.FromArgb(200, 207, 216), Apagado = Color.FromArgb(226, 230, 235);
 
     readonly TextBox busca = new TextBox();
     readonly ListView lista = new ListView(), docs = new ListView();
-    readonly Label titulo = new Label(), estado = new Label(), dica = new Label();
+    readonly Label titulo = new Label(), situacao = new Label(), alerta = new Label(), estado = new Label(), dica = new Label();
     readonly CheckBox semAntigos = new CheckBox();
     readonly Button juntar = new Button(), todos = new Button(), abrir = new Button(), pasta = new Button(), pastas = new Button(), conforme = new Button(), mover = new Button(), relista = new Button();
     readonly ProgressBar barra = new ProgressBar();
@@ -37,54 +39,61 @@ class Tela : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
 
+    [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr h, int qual, bool mostra);
+
     public Tela(string[] soltos, bool atualizado)
     {
         Text = "Dossiê Pronto " + Programa.Versao;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         Font = new Font("Segoe UI", 10f);
-        AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1180, 700); MinimumSize = new Size(1000, 540);
+        ClientSize = new Size(1180, 700); MinimumSize = new Size(880, 520); ForeColor = Texto;
         StartPosition = FormStartPosition.CenterScreen; BackColor = Fundo; KeyPreview = true; AllowDrop = true;
 
-        var topo = new TableLayoutPanel { Dock = DockStyle.Top, Height = 66, ColumnCount = 4, Padding = new Padding(14, 14, 14, 8) };
+        var topo = new TableLayoutPanel { Dock = DockStyle.Top, Height = 60, ColumnCount = 4, RowCount = 1, Padding = new Padding(16, 12, 16, 8) };
+        topo.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         topo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        busca.Font = new Font("Segoe UI", 15f); busca.Dock = DockStyle.Fill;
-        Botao(relista, "Atualizar lista", false); relista.Height = 36; Botao(pastas, "Pastas...", false); pastas.Height = 36;
+        // Presos só dos lados, os quatro ficam centrados na mesma linha.
+        busca.Font = onde.Font = new Font("Segoe UI", 12f); busca.Anchor = AnchorStyles.Left | AnchorStyles.Right; onde.Anchor = AnchorStyles.Top | busca.Anchor; busca.Margin = new Padding(0, 0, 8, 0);
+        Botao(relista, "Atualizar lista", false); Botao(pastas, "Pastas...", false); relista.Anchor = pastas.Anchor = AnchorStyles.None; relista.Margin = new Padding(0, 0, 8, 0); pastas.Margin = new Padding(0);
         topo.Controls.Add(busca, 0, 0); topo.Controls.Add(onde, 1, 0); topo.Controls.Add(relista, 2, 0); topo.Controls.Add(pastas, 3, 0);
-        onde.DropDownStyle = ComboBoxStyle.DropDownList; onde.Dock = DockStyle.Fill; onde.Margin = new Padding(4, 5, 8, 0); onde.Items.Add(Todas); onde.SelectedIndex = 0;
+        onde.DropDownStyle = ComboBoxStyle.DropDownList; onde.Margin = new Padding(0, 0, 8, 0); onde.Items.Add(Todas); onde.SelectedIndex = 0;
 
-        var meio = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(14, 0, 14, 0) };
+        var meio = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(16, 0, 16, 0) };
         meio.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56)); meio.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
-        meio.RowStyles.Add(new RowStyle(SizeType.Absolute, 28)); meio.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        dica.Dock = titulo.Dock = DockStyle.Fill; dica.TextAlign = titulo.TextAlign = ContentAlignment.MiddleLeft; dica.ForeColor = Cinza;
-        titulo.Font = new Font("Segoe UI", 10f, FontStyle.Bold); titulo.AutoEllipsis = true;
+        meio.RowStyles.Add(new RowStyle(SizeType.Absolute, 22)); meio.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); meio.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        // Em cada lado, o principal na primeira linha e o que pede atenção na segunda. O que não couber termina em "..." e aparece ao parar o mouse.
+        foreach (var r in new[] { dica, alerta, titulo, situacao }) { r.Dock = DockStyle.Fill; r.Margin = new Padding(0, 0, 12, 0); r.TextAlign = ContentAlignment.MiddleLeft; r.AutoEllipsis = true; r.UseMnemonic = false; }
+        dica.Font = titulo.Font = new Font("Segoe UI", 10f, FontStyle.Bold); alerta.ForeColor = Laranja; estado.UseMnemonic = textoAviso.UseMnemonic = false;
         Lista(lista); lista.CheckBoxes = true; lista.MultiSelect = false;
         lista.Columns.Add("Cliente", 280); lista.Columns.Add("Corretor", 120); lista.Columns.Add("Pasta", 130); lista.Columns.Add("Dossiê", 100);
         Lista(docs); docs.CheckBoxes = true; docs.ShowGroups = true;
         docs.Columns.Add("Documento, na ordem em que entra", 330); docs.Columns.Add("Atenção", 150);
-        meio.Controls.Add(dica, 0, 0); meio.Controls.Add(titulo, 1, 0); meio.Controls.Add(lista, 0, 1); meio.Controls.Add(docs, 1, 1);
+        meio.Controls.Add(dica, 0, 0); meio.Controls.Add(titulo, 1, 0); meio.Controls.Add(alerta, 0, 1); meio.Controls.Add(situacao, 1, 1);
+        meio.Controls.Add(Moldura(lista, 12), 0, 2); meio.Controls.Add(Moldura(docs, 0), 1, 2);
 
-        var baixo = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 122, ColumnCount = 1, RowCount = 3, Padding = new Padding(14, 6, 14, 8) };
-        semAntigos.Text = "Deixar de fora simulação antiga e documento sem assinatura"; semAntigos.AutoSize = true;
-        var opcoes = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
-        ativaMenu.Text = "Pôr o Comprimir PDF no menu do botão direito"; ativaMenu.AutoSize = true; ativaMenu.Margin = new Padding(24, 4, 0, 0); ativaMenu.LinkColor = Azul;
+        var baixo = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 3, Padding = new Padding(16, 10, 16, 8) };
+        baixo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        semAntigos.Text = "Deixar de fora simulação antiga e documento sem assinatura"; semAntigos.AutoSize = true; semAntigos.Margin = new Padding(0, 0, 24, 4);
+        var opcoes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
+        ativaMenu.Text = "Pôr o Comprimir PDF no menu do botão direito"; ativaMenu.AutoSize = true; ativaMenu.Margin = new Padding(0, 1, 0, 4); ativaMenu.LinkColor = Azul;
         ativaMenu.Visible = MenuWindows.PodeAtivar; ativaMenu.LinkClicked += delegate { AtivaMenu(); };
         opcoes.Controls.Add(semAntigos); opcoes.Controls.Add(ativaMenu);
         semAntigos.Checked = Config.SemAntigos;
-        var linha = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        // Se a janela estreitar, os botões passam para a linha de baixo.
+        var linha = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
         Botao(juntar, "Juntar dossiê", true); Botao(todos, "Juntar todos", false); Botao(abrir, "Abrir dossiê", false); Botao(pasta, "Abrir pasta", false);
         Botao(conforme, "Mandar para conforme", false); conforme.ForeColor = conforme.FlatAppearance.BorderColor = Verde; Botao(mover, "Mover para...", false);
         linha.Controls.AddRange(new Control[] { juntar, todos, abrir, pasta, conforme, mover });
         var fim = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0) };
         fim.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); fim.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
         estado.Dock = DockStyle.Fill; estado.TextAlign = ContentAlignment.MiddleLeft; estado.AutoEllipsis = true;
-        barra.Dock = DockStyle.Fill; barra.Visible = false;
+        barra.Anchor = AnchorStyles.Left | AnchorStyles.Right; barra.Height = 14; barra.Margin = new Padding(0); barra.Visible = false; estado.Margin = new Padding(0, 0, 12, 0);
         fim.Controls.Add(estado, 0, 0); fim.Controls.Add(barra, 1, 0);
-        baixo.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); baixo.RowStyles.Add(new RowStyle(SizeType.Absolute, 46)); baixo.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        baixo.RowStyles.Add(new RowStyle(SizeType.AutoSize)); baixo.RowStyles.Add(new RowStyle(SizeType.AutoSize)); baixo.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         baixo.Controls.Add(opcoes, 0, 0); baixo.Controls.Add(linha, 0, 1); baixo.Controls.Add(fim, 0, 2);
         Controls.Add(meio); Controls.Add(topo); Controls.Add(baixo);
 
-        aviso.Dock = DockStyle.Top; aviso.Height = 48; aviso.ColumnCount = 3; aviso.Visible = false; aviso.BackColor = Color.FromArgb(255, 243, 205); aviso.Padding = new Padding(14, 4, 14, 4);
+        aviso.Dock = DockStyle.Top; aviso.Height = 48; aviso.ColumnCount = 3; aviso.Visible = false; aviso.BackColor = Color.FromArgb(255, 243, 205); aviso.Padding = new Padding(16, 4, 8, 4);
         aviso.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); aviso.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); aviso.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         textoAviso.Dock = DockStyle.Fill; textoAviso.TextAlign = ContentAlignment.MiddleLeft; textoAviso.AutoEllipsis = true;
         Botao(novidades, "O que mudou", false); Botao(atualizar, "Atualizar agora", true);
@@ -150,32 +159,66 @@ class Tela : Form
         DragEnter += (s, e) => { if (!ocupado && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); BeginInvoke((Action)(() => Solta(f))); };
         FormClosing += (s, e) => { if (ocupado) { e.Cancel = true; Diz("Espere terminar para fechar.", Laranja); } };
+        // A caixa só sabe a própria altura depois de criada; aqui ela é centrada com a busca e os botões.
+        Load += delegate { Cabe(this); onde.Margin = new Padding(0, Math.Max(0, (topo.DisplayRectangle.Height - onde.Height) / 2), onde.Margin.Right, 0); };
         lista.Resize += delegate { Colunas(lista); }; docs.Resize += delegate { Colunas(docs); };
         Shown += delegate { Colunas(lista); Colunas(docs); Recarrega(); busca.Focus(); if (soltos.Length > 0) Solta(soltos); };
         Activated += delegate { if (ocupado || lendo || clientes.Count == 0) return; if ((DateTime.Now - lidoEm).TotalSeconds > 60) Recarrega(); else MostraDocs(); };
+        // Por último, com tudo já montado: é aqui que os tamanhos crescem com o zoom do Windows.
+        AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
     }
 
-    // A primeira coluna ocupa o que sobra; as outras têm largura fixa, ajustada ao zoom da tela.
+    // As outras colunas têm a largura do maior texto, até um limite; a primeira ocupa o que sobra, sem rolagem para o lado.
     void Colunas(ListView l)
     {
-        float z; using (var g = CreateGraphics()) z = g.DpiX / 96f;
-        int[] fixas = l == lista ? new[] { 0, 105, 130, 95 } : new[] { 0, 150 };
-        int resto = l.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4;
-        for (int i = 1; i < fixas.Length; i++) { int w = (int)(fixas[i] * z); l.Columns[i].Width = w; resto -= w; }
-        l.Columns[0].Width = Math.Max((int)(150 * z), resto);
+        int largura = l.ClientSize.Width, resto = largura;
+        if (largura < 50) return; // minimizada
+        double[] limite = l == lista ? new[] { 0, 0.22, 0.32, 0.22 } : new[] { 0, 0.45 };
+        var w = new int[limite.Length];
+        for (int i = 1; i < w.Length; i++)
+        {
+            int k = i;
+            int maior = l.Items.Cast<ListViewItem>().Select(x => x.SubItems[k].Text).Concat(new[] { l.Columns[k].Text }).Distinct().Max(t => TextRenderer.MeasureText(t, l.Font).Width);
+            w[i] = Math.Min(maior + l.Font.Height / 2, (int)(largura * limite[i])); resto -= w[i];
+        }
+        w[0] = resto;
+        // Primeiro as que diminuem, para a soma nunca passar da largura.
+        foreach (int i in Enumerable.Range(0, w.Length).OrderBy(i => w[i] - l.Columns[i].Width)) if (l.Columns[i].Width != w[i]) l.Columns[i].Width = w[i];
+        if (l.IsHandleCreated) ShowScrollBar(l.Handle, 0, false); // ao encolher a janela, a barra de baixo ficava sobrando
+    }
+
+    /// A janela nunca abre maior que a tela.
+    internal static void Cabe(Form f)
+    {
+        var a = Screen.FromControl(f).WorkingArea;
+        if (f.Width <= a.Width && f.Height <= a.Height) return;
+        f.MinimumSize = new Size(Math.Min(f.MinimumSize.Width, a.Width), Math.Min(f.MinimumSize.Height, a.Height));
+        f.Size = new Size(Math.Min(f.Width, a.Width), Math.Min(f.Height, a.Height));
+        f.Location = new Point(a.X + (a.Width - f.Width) / 2, a.Y + (a.Height - f.Height) / 2);
+    }
+
+    /// Borda fina e clara em volta de uma lista.
+    internal static Panel Moldura(Control c, int direita)
+    {
+        var p = new Panel { Dock = DockStyle.Fill, BackColor = Borda, Padding = new Padding(1), Margin = new Padding(0, 0, direita, 0) };
+        c.Dock = DockStyle.Fill; p.Controls.Add(c); return p;
     }
 
     static void Lista(ListView l)
     {
         l.View = View.Details; l.FullRowSelect = true; l.HideSelection = false; l.Dock = DockStyle.Fill;
-        l.BorderStyle = BorderStyle.FixedSingle; l.Margin = new Padding(0, 0, 8, 0); l.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+        l.BorderStyle = BorderStyle.None; l.ForeColor = Texto; l.ShowItemToolTips = true; l.HeaderStyle = ColumnHeaderStyle.Nonclickable;
         typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(l, true, null);
     }
     internal static void Botao(Button b, string texto, bool forte)
     {
         b.Text = texto; b.AutoSize = true; b.MinimumSize = new Size(forte ? 170 : 110, 36); b.Margin = new Padding(0, 2, 8, 2);
         b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Azul; b.BackColor = forte ? Azul : Color.White; b.ForeColor = forte ? Color.White : Azul;
-        if (forte) b.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        if (forte)
+        {
+            b.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            b.EnabledChanged += delegate { b.BackColor = b.Enabled ? Azul : Apagado; b.FlatAppearance.BorderColor = b.Enabled ? Azul : Borda; };
+        }
     }
 
     void Diz(string t, Color c) { estado.Text = t; estado.ForeColor = c; }
@@ -250,8 +293,8 @@ class Tela : Form
     void Conta()
     {
         int n = lista.Items.Count;
-        dica.ForeColor = avisoRede != "" ? Laranja : Cinza;
-        dica.Text = (clientes.Count == 0 ? "Nenhum cliente. Clique em Pastas..." : n == 0 ? "Ninguém com esse nome" : n == 1 ? "1 cliente" : n + " clientes") + (avisoRede != "" ? "  |  " + avisoRede : "");
+        dica.ForeColor = Texto; alerta.Text = avisoRede;
+        dica.Text = (clientes.Count == 0 ? "Nenhum cliente. Clique em Pastas..." : n == 0 ? "Ninguém com esse nome" : n == 1 ? "1 cliente" : n + " clientes");
     }
 
     void Mostra(string selecionar)
@@ -263,13 +306,13 @@ class Tela : Form
         lista.BeginUpdate(); lista.Items.Clear();
         foreach (var c in acha)
         {
-            var i = new ListViewItem(new[] { c.Nome, c.Corretor, c.Local, Quando(c.Feito) }) { Tag = c, Checked = marcados.Contains(c.Pasta), UseItemStyleForSubItems = false };
+            var i = new ListViewItem(new[] { c.Nome, c.Corretor, c.Local, Quando(c.Feito) }) { Tag = c, Checked = marcados.Contains(c.Pasta), UseItemStyleForSubItems = false, ToolTipText = c.Nome + "\n" + c.Corretor + "\n" + c.Local };
             i.SubItems[1].ForeColor = i.SubItems[2].ForeColor = Cinza; i.SubItems[3].ForeColor = c.Feito != null ? Verde : Cinza;
             lista.Items.Add(i);
         }
         int k = Math.Max(0, acha.FindIndex(c => c.Pasta.Equals(selecionar, StringComparison.OrdinalIgnoreCase)));
         if (acha.Count > 0) { lista.Items[k].Selected = true; lista.EnsureVisible(k); }
-        lista.EndUpdate();
+        lista.EndUpdate(); Colunas(lista);
         enchendo = false;
         Conta();
         Botoes(); espera.Stop(); espera.Start();
@@ -295,7 +338,7 @@ class Tela : Form
         var c = Atual();
         enchendo = true;
         docs.BeginUpdate(); docs.Items.Clear(); docs.Groups.Clear();
-        titulo.Text = c == null ? "" : c.Nome;
+        titulo.Text = c == null ? "" : c.Nome; situacao.Text = "";
         if (c != null)
             try
             {
@@ -307,13 +350,14 @@ class Tela : Form
                     foreach (var d in l.Where(x => x.Parte == p))
                     {
                         var i = new ListViewItem(new[] { d.Nome, d.Motivo != null ? "fora: " + d.Motivo : d.Aviso ?? "" }, g) { Tag = d, Checked = d.Entra };
-                        i.ForeColor = !d.Entra ? Cinza : d.Aviso != null ? Laranja : Color.Black;
+                        i.ToolTipText = d.Nome + (i.SubItems[1].Text != "" ? "\n" + i.SubItems[1].Text : "");
+                        i.ForeColor = !d.Entra ? Cinza : d.Aviso != null ? Laranja : Texto;
                         docs.Items.Add(i);
                     }
                 }
             }
             catch (Exception e) { Diz("Não consegui ler a pasta: " + e.Message, Laranja); }
-        docs.EndUpdate();
+        docs.EndUpdate(); Colunas(docs);
         enchendo = false;
         Contagem();
     }
@@ -325,8 +369,9 @@ class Tela : Form
         {
             var l = docs.Items.Cast<ListViewItem>().ToList();
             var falta = Motor.Partes.Where(p => p != Motor.Extratos && !l.Any(i => ((Doc)i.Tag).Parte == p && i.Checked)).ToList();
-            titulo.Text = c.Nome + "  (" + l.Count(i => i.Checked) + " documentos)" + (falta.Count > 0 ? "  SEM " + string.Join(", ", falta) : "");
-            titulo.ForeColor = falta.Count > 0 ? Laranja : Color.Black;
+            int n = l.Count(i => i.Checked);
+            situacao.Text = (falta.Count > 0 ? "SEM " + string.Join(", ", falta) + "  |  " : "") + n + (n == 1 ? " documento" : " documentos");
+            situacao.ForeColor = falta.Count > 0 ? Laranja : Cinza;
         }
         Botoes();
     }
@@ -409,7 +454,7 @@ class Tela : Form
             {
                 ocupado = false; Botoes();
                 if (erro != null) { Diz("Não consegui ver as pastas: " + erro, Laranja); return; }
-                Diz("", Color.Black);
+                Diz("", Texto);
                 var menu = new ContextMenuStrip { Font = Font };
                 foreach (var g in nomes.GroupBy(n => Motor.Situacao(n)))
                 {
@@ -562,30 +607,33 @@ class Tela : Form
 
 class TelaPastas : Form
 {
-    readonly TextBox cola = new TextBox { Dock = DockStyle.Fill };
-    readonly ListBox l = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
-    readonly Label diz = new Label { Dock = DockStyle.Fill, AutoEllipsis = false, TextAlign = ContentAlignment.MiddleLeft };
+    readonly TextBox cola = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right };
+    readonly ListBox l = new ListBox { BorderStyle = BorderStyle.None, ForeColor = Tela.Texto, IntegralHeight = false, HorizontalScrollbar = true };
+    readonly Label diz = new Label { Dock = DockStyle.Fill, AutoSize = true, Visible = false, UseMnemonic = false, Margin = new Padding(0, 4, 0, 4) };
     readonly Button poe = new Button(), procura = new Button(), tira = new Button(), fecha = new Button();
     bool mudou, vendo;
 
     public TelaPastas()
     {
-        Text = "Pastas dos clientes"; Font = new Font("Segoe UI", 10f); AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(720, 420); MinimumSize = new Size(620, 360); StartPosition = FormStartPosition.CenterParent; MinimizeBox = MaximizeBox = false; ShowInTaskbar = false; AllowDrop = true;
+        Text = "Pastas dos clientes"; Font = new Font("Segoe UI", 10f);
+        ClientSize = new Size(720, 420); MinimumSize = new Size(620, 360); StartPosition = FormStartPosition.CenterParent; MinimizeBox = MaximizeBox = false; ShowInTaskbar = false; AllowDrop = true; BackColor = Tela.Fundo; ForeColor = Tela.Texto;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
+        Load += delegate { Tela.Cabe(this); };
         l.Items.AddRange(Config.Pastas.ToArray());
-        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(12) };
+        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(16, 12, 16, 12) };
         g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); g.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        foreach (int h in new[] { 28, 42, 64, 0, 48 }) g.RowStyles.Add(h == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, h));
-        var exp = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Text = "Cole o caminho da pasta aqui, ou arraste a pasta para esta janela:" };
-        cola.Font = new Font("Segoe UI", 12f); cola.Margin = new Padding(0, 5, 8, 0);
-        Tela.Botao(poe, "Adicionar", true); poe.MinimumSize = new Size(120, 34);
+        // A linha do aviso só ocupa espaço quando há aviso.
+        g.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); g.RowStyles.Add(new RowStyle(SizeType.Absolute, 46)); g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); g.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); g.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var exp = new Label { Dock = DockStyle.Fill, Margin = new Padding(0), TextAlign = ContentAlignment.MiddleLeft, Text = "Cole o caminho da pasta aqui, ou arraste a pasta para esta janela:" };
+        cola.Font = new Font("Segoe UI", 12f); cola.Margin = new Padding(0, 0, 8, 0);
+        Tela.Botao(poe, "Adicionar", true); poe.MinimumSize = new Size(120, 36); poe.Anchor = AnchorStyles.None; poe.Margin = new Padding(0);
         Tela.Botao(procura, "Procurar...", false); Tela.Botao(tira, "Tirar da lista", false); Tela.Botao(fecha, "Fechar", false);
-        var b = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
+        var b = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
         b.Controls.AddRange(new Control[] { procura, tira, fecha });
         g.Controls.Add(exp, 0, 0); g.SetColumnSpan(exp, 2);
         g.Controls.Add(cola, 0, 1); g.Controls.Add(poe, 1, 1);
         g.Controls.Add(diz, 0, 2); g.SetColumnSpan(diz, 2);
-        g.Controls.Add(l, 0, 3); g.SetColumnSpan(l, 2);
+        var m = Tela.Moldura(l, 0); m.Margin = new Padding(0, 4, 0, 0); g.Controls.Add(m, 0, 3); g.SetColumnSpan(m, 2);
         g.Controls.Add(b, 0, 4); g.SetColumnSpan(b, 2);
         Controls.Add(g);
 
@@ -596,20 +644,21 @@ class TelaPastas : Form
         {
             using (var f = new FolderBrowserDialog { Description = "Escolha a pasta que guarda os clientes. Para pasta da rede, é mais fácil colar o caminho.", ShowNewFolderButton = false })
                 try { if (f.ShowDialog(this) == DialogResult.OK) Adiciona(f.SelectedPath); }
-                catch (Exception e) { Diz("Não consegui usar essa pasta. Cole o caminho dela no campo acima.\n" + e.Message, Color.FromArgb(176, 40, 30)); }
+                catch (Exception e) { Diz("Não consegui usar essa pasta. Cole o caminho dela no campo acima.\n" + e.Message, Tela.Vermelho); }
         };
         tira.Click += delegate
         {
-            if (l.SelectedIndex < 0) { Diz("Clique primeiro na pasta que quer tirar da lista.", Color.FromArgb(176, 90, 0)); return; }
-            l.Items.RemoveAt(l.SelectedIndex); Salva(); Diz("Tirada da lista. A pasta e os arquivos continuam no lugar.", Color.Black);
+            if (l.SelectedIndex < 0) { Diz("Clique primeiro na pasta que quer tirar da lista.", Tela.Laranja); return; }
+            l.Items.RemoveAt(l.SelectedIndex); Salva(); Diz("Tirada da lista. A pasta e os arquivos continuam no lugar.", Tela.Texto);
         };
         fecha.Click += delegate { Close(); };
         DragEnter += (s, e) => { if (!vendo && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) => { string p = ((string[])e.Data.GetData(DataFormats.FileDrop))[0]; BeginInvoke((Action)(() => Adiciona(p))); };
         FormClosing += (s, e) => { if (vendo) e.Cancel = true; else DialogResult = mudou ? DialogResult.OK : DialogResult.Cancel; };
+        AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
     }
 
-    void Diz(string t, Color c) { diz.Text = t; diz.ForeColor = c; }
+    void Diz(string t, Color c) { diz.Text = t; diz.ForeColor = c; diz.Visible = t != ""; }
     void Salva()
     {
         mudou = true;
@@ -623,12 +672,12 @@ class TelaPastas : Form
         string p = texto.Trim().Trim(new[] { '"' }).Trim();
         if (p.Length > 3) p = p.TrimEnd(new[] { '\\' }); // "Z:\" precisa da barra
         else if (p.Length == 2 && p[1] == ':') p += "\\";
-        Color erro = Color.FromArgb(176, 40, 30);
+        Color erro = Tela.Vermelho;
         if (vendo) return;
         if (p == "") { Diz("Cole o caminho da pasta no campo acima.", erro); cola.Focus(); return; }
-        if (l.Items.Cast<string>().Any(x => x.Equals(p, StringComparison.OrdinalIgnoreCase))) { Diz("Essa pasta já está na lista.", Color.Black); cola.Clear(); return; }
+        if (l.Items.Cast<string>().Any(x => x.Equals(p, StringComparison.OrdinalIgnoreCase))) { Diz("Essa pasta já está na lista.", Tela.Texto); cola.Clear(); return; }
         vendo = true; poe.Enabled = procura.Enabled = tira.Enabled = fecha.Enabled = cola.Enabled = false;
-        Diz("Verificando a pasta...", Color.Black);
+        Diz("Verificando a pasta...", Tela.Texto);
         var t = new Thread(() =>
         {
             string motivo = null; int n = 0;
@@ -648,8 +697,8 @@ class TelaPastas : Form
                     return;
                 }
                 l.Items.Add(p); Salva(); cola.Clear();
-                if (n == 0) Diz("Adicionada, mas não achei clientes nela. Cada cliente precisa ter as subpastas COMPRADOR, FORMULARIOS, IMOVEL ou VENDEDOR.", Color.FromArgb(176, 90, 0));
-                else Diz("Adicionada: " + n + (n == 1 ? " cliente encontrado." : " clientes encontrados."), Color.FromArgb(22, 120, 60));
+                if (n == 0) Diz("Adicionada, mas não achei clientes nela. Cada cliente precisa ter as subpastas COMPRADOR, FORMULARIOS, IMOVEL ou VENDEDOR.", Tela.Laranja);
+                else Diz("Adicionada: " + n + (n == 1 ? " cliente encontrado." : " clientes encontrados."), Tela.Verde);
             }));
         });
         t.IsBackground = true; t.Start();

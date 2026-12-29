@@ -35,7 +35,7 @@ static class Config
 
 static class Programa
 {
-    public const string Versao = "1.8.0"; // muda a cada publicação
+    public const string Versao = "1.8.1"; // muda a cada publicação
     const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto";
     public static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
     static string[] Atalhos
