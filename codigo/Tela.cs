@@ -24,6 +24,7 @@ class Tela : Form
     readonly Button novidades = new Button(), atualizar = new Button();
     readonly System.Windows.Forms.Timer olha = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 }; // de hora em hora, para quem deixa aberto
     Nova nova;
+    readonly LinkLabel ativaMenu = new LinkLabel();
     readonly ComboBox onde = new ComboBox();
     readonly System.Windows.Forms.Timer espera = new System.Windows.Forms.Timer { Interval = 180 };
     const string Todas = "Todas as pastas";
@@ -65,6 +66,10 @@ class Tela : Form
 
         var baixo = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 122, ColumnCount = 1, RowCount = 3, Padding = new Padding(14, 6, 14, 8) };
         semAntigos.Text = "Deixar de fora simulação antiga e documento sem assinatura"; semAntigos.AutoSize = true;
+        var opcoes = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        ativaMenu.Text = "Pôr o Comprimir PDF no menu do botão direito"; ativaMenu.AutoSize = true; ativaMenu.Margin = new Padding(24, 4, 0, 0); ativaMenu.LinkColor = Azul;
+        ativaMenu.Visible = MenuWindows.PodeAtivar; ativaMenu.LinkClicked += delegate { AtivaMenu(); };
+        opcoes.Controls.Add(semAntigos); opcoes.Controls.Add(ativaMenu);
         semAntigos.Checked = Config.SemAntigos;
         var linha = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         Botao(juntar, "Juntar dossiê", true); Botao(todos, "Juntar todos", false); Botao(abrir, "Abrir dossiê", false); Botao(pasta, "Abrir pasta", false);
@@ -76,7 +81,7 @@ class Tela : Form
         barra.Dock = DockStyle.Fill; barra.Visible = false;
         fim.Controls.Add(estado, 0, 0); fim.Controls.Add(barra, 1, 0);
         baixo.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); baixo.RowStyles.Add(new RowStyle(SizeType.Absolute, 46)); baixo.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        baixo.Controls.Add(semAntigos, 0, 0); baixo.Controls.Add(linha, 0, 1); baixo.Controls.Add(fim, 0, 2);
+        baixo.Controls.Add(opcoes, 0, 0); baixo.Controls.Add(linha, 0, 1); baixo.Controls.Add(fim, 0, 2);
         Controls.Add(meio); Controls.Add(topo); Controls.Add(baixo);
 
         aviso.Dock = DockStyle.Top; aviso.Height = 48; aviso.ColumnCount = 3; aviso.Visible = false; aviso.BackColor = Color.FromArgb(255, 243, 205); aviso.Padding = new Padding(14, 4, 14, 4);
@@ -509,6 +514,27 @@ class Tela : Form
                 nova = n;
                 textoAviso.Text = "Versão " + n.Versao + " disponível. " + n.Novidades.Split(new[] { '\n' })[0];
                 aviso.Visible = true;
+            });
+        });
+        t.IsBackground = true; t.Start();
+    }
+
+    // Só no Windows 11, enquanto a opção não está no primeiro menu.
+    void AtivaMenu()
+    {
+        if (ocupado || MessageBox.Show(this, "Mostrar o Comprimir PDF logo no primeiro menu do botão direito, sem precisar de \"Mostrar mais opções\"?\n\nO Windows vai pedir autorização de administrador. É só uma vez neste computador.",
+            Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        ocupado = true; Botoes(); ativaMenu.Enabled = false; Diz("Esperando a autorização do Windows...", Azul);
+        var t = new Thread(() =>
+        {
+            bool foi = false; string erro = null;
+            try { foi = MenuWindows.Ativa(); } catch (Exception e) { erro = e.Message; }
+            Na(() =>
+            {
+                ocupado = false; Botoes(); ativaMenu.Enabled = true; ativaMenu.Visible = MenuWindows.PodeAtivar;
+                if (foi) Diz("Pronto. Clique com o botão direito em um PDF. Se não aparecer, saia do Windows e entre de novo.", Verde);
+                else Diz(erro == null ? "Não autorizado. O Comprimir PDF continua em \"Mostrar mais opções\"." : "Não consegui pôr no menu.", Laranja);
+                if (erro != null) MessageBox.Show(this, erro, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             });
         });
         t.IsBackground = true; t.Start();

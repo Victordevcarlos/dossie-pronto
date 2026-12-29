@@ -35,11 +35,9 @@ static class Config
 
 static class Programa
 {
-    public const string Versao = "1.7.0"; // muda a cada publicação
+    public const string Versao = "1.8.0"; // muda a cada publicação
     const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto";
-    // Botão direito do Windows, para cada tipo de arquivo que dá para comprimir.
-    static string Menu(string extensao) { return @"Software\Classes\SystemFileAssociations\" + extensao + @"\shell\DossieProntoComprimir"; }
-    static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
+    public static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
     static string[] Atalhos
     {
         get
@@ -86,11 +84,7 @@ static class Programa
                 k.SetValue("DisplayIcon", Destino); k.SetValue("UninstallString", "\"" + Destino + "\" --desinstalar");
                 k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
             }
-            foreach (string x in new[] { ".pdf" }.Concat(Motor.Convertidos)) using (var k = Registry.CurrentUser.CreateSubKey(Menu(x)))
-            {
-                k.SetValue("MUIVerb", x == ".pdf" ? "Comprimir PDF" : "Transformar em PDF comprimido"); k.SetValue("Icon", "\"" + Destino + "\",0");
-                using (var c = k.CreateSubKey("command")) c.SetValue("", "\"" + Destino + "\" --comprimir \"%1\"");
-            }
+            try { MenuWindows.Instala(); } catch (IOException) { } catch (UnauthorizedAccessException) { } // sem o botão direito, o programa funciona igual
             TiraNomeAntigo();
             Process.Start(Destino, atualizando ? "--atualizado" : "");
         }
@@ -148,9 +142,9 @@ static class Programa
         if (MessageBox.Show("Remover o Dossiê Pronto?\n\nOs dossiês e documentos dos clientes não são apagados.", "Dossiê Pronto", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         foreach (string a in Atalhos) if (File.Exists(a)) File.Delete(a);
         Registry.CurrentUser.DeleteSubKeyTree(Chave, false); 
-        foreach (string x in new[] { ".pdf" }.Concat(Motor.Convertidos)) Registry.CurrentUser.DeleteSubKeyTree(Menu(x), false);
+        MenuWindows.Remove();
         // O programa não apaga a si mesmo aberto: o cmd espera ele fechar e apaga só este arquivo e a pasta vazia.
-        Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Destino + "\" & rd \"" + Path.GetDirectoryName(Destino) + "\"")
+        Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Destino + "\" & del \"" + Path.Combine(Path.GetDirectoryName(Destino), "DossieProntoMenu.*") + "\" & rd \"" + Path.GetDirectoryName(Destino) + "\"")
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
     }
 }

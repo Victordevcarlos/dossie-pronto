@@ -1,0 +1,4 @@
+LIBRARY DossieProntoMenu
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

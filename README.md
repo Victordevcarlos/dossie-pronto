@@ -38,7 +38,7 @@ O programa reconhece como situação as pastas que começam com número (`01 con
 ## Como comprimir documentos
 
 - **No programa:** clique com o botão direito em um documento e escolha **Comprimir PDF**, ou em um cliente e escolha **Comprimir dossiê**.
-- **No Windows:** clique com o botão direito em qualquer PDF e escolha **Comprimir PDF**. No Windows 11, fica em **Mostrar mais opções**.
+- **No Windows:** clique com o botão direito em qualquer PDF e escolha **Comprimir PDF**. No Windows 11, fica em **Mostrar mais opções**. Para aparecer logo no primeiro menu, clique em **Pôr o Comprimir PDF no menu do botão direito**, na parte de baixo do programa. O Windows pede autorização de administrador uma vez por computador.
 
 Também funciona com **foto, Word, Excel, PowerPoint e texto**: a opção se chama **Transformar em PDF comprimido**. Word, Excel e PowerPoint precisam do Office ou do LibreOffice no computador.
 
