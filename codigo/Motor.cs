@@ -320,7 +320,18 @@ static class Motor
             .Where(p => !string.IsNullOrEmpty(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    static int Roda(string exe, string preset, string saida, IEnumerable<string> arquivos, out bool ok)
+    /// Deixa a janela interromper a compressão. O original e o que já ficou pronto não mudam.
+    public class Cancela
+    {
+        Process p; bool pedido;
+        public bool Pedido { get { lock (this) return pedido; } }
+        public void Pede() { lock (this) { pedido = true; Mata(); } }
+        public void Confere() { if (Pedido) throw new OperationCanceledException(); }
+        internal void Roda(Process novo) { lock (this) { p = novo; if (pedido) Mata(); } }
+        void Mata() { if (p != null) try { p.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } } // já terminou
+    }
+
+    static int Roda(string exe, string preset, string saida, IEnumerable<string> arquivos, out bool ok, Cancela cancela = null, bool para = true)
     {
         var a = new StringBuilder("convert");
         foreach (string f in arquivos) a.Append(" \"").Append(f).Append('"');
@@ -329,11 +340,13 @@ static class Motor
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
         using (var p = Process.Start(info))
         {
+            if (cancela != null && para) cancela.Roda(p);
             p.ErrorDataReceived += delegate { };
             p.BeginErrorReadLine();
             string texto = p.StandardOutput.ReadToEnd();
             p.WaitForExit();
             ok = false;
+            if (cancela != null) { cancela.Roda(null); cancela.Confere(); }
             if (p.ExitCode != 2 && texto.Trim() != "")
             {
                 var r = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(texto.Trim('\uFEFF', ' ', '\r', '\n'));
@@ -391,6 +404,8 @@ static class Motor
     /// O que vira PDF antes de comprimir. Word, Excel e PowerPoint dependem do Office (ou LibreOffice) do computador.
     public static readonly string[] Convertidos = { ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp",
         ".doc", ".docx", ".odt", ".rtf", ".txt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx" };
+    // Ao cancelar um destes, espera a conversão acabar: parar no meio deixaria o Word ou o Excel aberto escondido.
+    static readonly string[] DoOffice = { ".doc", ".docx", ".odt", ".rtf", ".txt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx" };
     public static bool DaParaComprimir(string arquivo)
     {
         string e = Path.GetExtension(arquivo).ToLowerInvariant();
@@ -415,7 +430,7 @@ static class Motor
     }
 
     /// Cria o PDF comprimido ao lado do original, que não muda. O que não é PDF vira PDF antes.
-    public static Comprimido Comprime(string arquivo)
+    public static Comprimido Comprime(string arquivo, Cancela cancela = null)
     {
         bool ehPdf = Path.GetExtension(arquivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
         if (EhComprimido(Limpa(Path.GetFileNameWithoutExtension(arquivo)))) throw new Falha("Este já é o comprimido.");
@@ -432,11 +447,11 @@ static class Motor
                 if (!ehPdf)
                 {
                     string meio = Path.Combine(tmp, "pdf"); Directory.CreateDirectory(meio);
-                    if (Roda(exe, "to-pdf", meio, new[] { arquivo }, out ok) == 2) continue;
+                    if (Roda(exe, "to-pdf", meio, new[] { arquivo }, out ok, cancela, !DoOffice.Contains(Path.GetExtension(arquivo).ToLowerInvariant())) == 2) continue;
                     pdf = Directory.GetFiles(meio, "*.pdf").FirstOrDefault();
                     if (!ok || pdf == null) throw new Falha("Não consegui transformar em PDF. O arquivo pode estar corrompido, aberto ou com senha, ou falta o Word/Excel neste computador.");
                 }
-                if (Roda(exe, "compress-pdf", tmp, new[] { pdf }, out ok) == 2) continue; // este Filee não comprime
+                if (Roda(exe, "compress-pdf", tmp, new[] { pdf }, out ok, cancela) == 2) continue; // este Filee não comprime
                 string feito = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
                 if (!ok || feito == null) throw new Falha("Não consegui comprimir. O arquivo está corrompido ou com senha.");
                 var r = new Comprimido { Antes = new FileInfo(arquivo).Length, Depois = new FileInfo(feito).Length, Convertido = !ehPdf };

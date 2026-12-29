@@ -42,6 +42,8 @@ O programa reconhece como situação as pastas que começam com número (`01 con
 
 Também funciona com **foto, Word, Excel, PowerPoint e texto**: a opção se chama **Transformar em PDF comprimido**. Word, Excel e PowerPoint precisam do Office ou do LibreOffice no computador.
 
+No Windows, uma janelinha no canto da tela mostra o andamento e tem o botão **Cancelar**. O **X** só esconde a janelinha: a compressão continua.
+
 O original não muda. O arquivo menor fica ao lado, como `NOME - comprimido.pdf` (ou `NOME (jpg) - comprimido.pdf`, quando não era PDF), e o dossiê passa a usar só ele. Se o original for trocado depois, o programa avisa para comprimir de novo. Ao juntar o dossiê outra vez, o dossiê comprimido antigo é apagado. A compressão reduz a qualidade das imagens, então confira se o documento continua legível.
 
 ## Como organizar a pasta do cliente
