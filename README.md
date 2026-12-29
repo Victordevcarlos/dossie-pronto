@@ -11,7 +11,7 @@ Em vez de abrir, ordenar e juntar arquivo por arquivo, você escolhe o cliente e
 
 O computador precisa ter o **Filee** instalado, porque é ele que junta os PDFs. O instalador não tem assinatura digital, então o Windows pode mostrar um aviso ao abrir.
 
-Para atualizar, feche o programa e abra o instalador novo.
+Para atualizar, clique em **Atualizar agora** quando o aviso aparecer, ou abra o instalador novo. Ele fecha o programa sozinho.
 
 ## Como usar
 

@@ -35,7 +35,7 @@ static class Config
 
 static class Programa
 {
-    public const string Versao = "1.5.0"; // muda a cada publicação
+    public const string Versao = "1.5.1"; // muda a cada publicação
     const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto";
     static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
     static string[] Atalhos
@@ -71,6 +71,7 @@ static class Programa
             MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         try
         {
+            if (!FechaAbertos()) return;
             Directory.CreateDirectory(Path.GetDirectoryName(Destino));
             for (int t = 0; ; t++) // na atualização, o programa antigo ainda pode estar fechando
                 try { File.Copy(Application.ExecutablePath, Destino, true); break; }
@@ -89,6 +90,26 @@ static class Programa
         {
             MessageBox.Show("Não consegui instalar. Se o Dossiê Pronto estiver aberto, feche e tente de novo.\n\n" + e.Message, "Instalar Dossiê Pronto", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    // Fecha as janelas abertas do programa instalado, senão o Windows não deixa trocar o arquivo. false: a pessoa preferiu não fechar.
+    static bool FechaAbertos()
+    {
+        var abertos = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Destino)).Where(p =>
+        {
+            try { return p.Id != Process.GetCurrentProcess().Id && p.MainModule.FileName.Equals(Destino, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception) { return false; } // já fechou, ou é de outro usuário
+        }).ToList();
+        foreach (var p in abertos) try { p.CloseMainWindow(); } catch (InvalidOperationException) { }
+        var limite = DateTime.Now.AddSeconds(8);
+        foreach (var p in abertos) p.WaitForExit(Math.Max(0, (int)(limite - DateTime.Now).TotalMilliseconds));
+        abertos.RemoveAll(p => p.HasExited);
+        if (abertos.Count == 0) return true;
+        // Não fechou sozinho: está juntando um dossiê ou com outra janela aberta. Só força se a pessoa confirmar.
+        if (MessageBox.Show("O Dossiê Pronto ainda está aberto e pode estar juntando um dossiê.\n\nSe estiver, espere terminar antes de clicar em OK.\n\nFechar o programa e continuar?", "Instalar Dossiê Pronto",
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return false;
+        foreach (var p in abertos) { try { p.Kill(); } catch (InvalidOperationException) { } p.WaitForExit(5000); }
+        return true;
     }
 
     // A primeira versão se chamava Juntar Dossie: tira os atalhos e o programa dela. As configurações continuam valendo.
