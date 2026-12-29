@@ -17,7 +17,7 @@ class Tela : Form
     readonly ListView lista = new ListView(), docs = new ListView();
     readonly Label titulo = new Label(), estado = new Label(), dica = new Label();
     readonly CheckBox semAntigos = new CheckBox();
-    readonly Button juntar = new Button(), todos = new Button(), abrir = new Button(), pasta = new Button(), pastas = new Button(), conforme = new Button(), mover = new Button();
+    readonly Button juntar = new Button(), todos = new Button(), abrir = new Button(), pasta = new Button(), pastas = new Button(), conforme = new Button(), mover = new Button(), relista = new Button();
     readonly ProgressBar barra = new ProgressBar();
     readonly TableLayoutPanel aviso = new TableLayoutPanel();
     readonly Label textoAviso = new Label();
@@ -45,11 +45,11 @@ class Tela : Form
         ClientSize = new Size(1180, 700); MinimumSize = new Size(1000, 540);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Fundo; KeyPreview = true; AllowDrop = true;
 
-        var topo = new TableLayoutPanel { Dock = DockStyle.Top, Height = 66, ColumnCount = 3, Padding = new Padding(14, 14, 14, 8) };
-        topo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var topo = new TableLayoutPanel { Dock = DockStyle.Top, Height = 66, ColumnCount = 4, Padding = new Padding(14, 14, 14, 8) };
+        topo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); topo.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         busca.Font = new Font("Segoe UI", 15f); busca.Dock = DockStyle.Fill;
-        Botao(pastas, "Pastas...", false); pastas.Height = 36;
-        topo.Controls.Add(busca, 0, 0); topo.Controls.Add(onde, 1, 0); topo.Controls.Add(pastas, 2, 0);
+        Botao(relista, "Atualizar lista", false); relista.Height = 36; Botao(pastas, "Pastas...", false); pastas.Height = 36;
+        topo.Controls.Add(busca, 0, 0); topo.Controls.Add(onde, 1, 0); topo.Controls.Add(relista, 2, 0); topo.Controls.Add(pastas, 3, 0);
         onde.DropDownStyle = ComboBoxStyle.DropDownList; onde.Dock = DockStyle.Fill; onde.Margin = new Padding(4, 5, 8, 0); onde.Items.Add(Todas); onde.SelectedIndex = 0;
 
         var meio = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(14, 0, 14, 0) };
@@ -106,7 +106,8 @@ class Tela : Form
                 lista.Items[i].Selected = true; lista.EnsureVisible(i);
             }
         };
-        KeyDown += (s, e) => { if (e.KeyCode == Keys.F5 && !ocupado) Recarrega(); };
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.F5) AtualizaLista(); };
+        relista.Click += delegate { AtualizaLista(); };
         lista.SelectedIndexChanged += delegate { if (!enchendo) { espera.Stop(); espera.Start(); } };
         lista.ItemChecked += (s, e) =>
         {
@@ -123,7 +124,7 @@ class Tela : Form
         var menuDoc = new ContextMenuStrip(); var menuCliente = new ContextMenuStrip();
         var abreDoc = menuDoc.Items.Add("Abrir", null, delegate { if (docs.SelectedItems.Count > 0) Abre(((Doc)docs.SelectedItems[0].Tag).Caminho); });
         var comprimeDoc = menuDoc.Items.Add("Comprimir PDF", null, delegate { ComprimePdfs(DocsEscolhidos()); });
-        menuDoc.Opening += (s, e) => { if (docs.SelectedItems.Count == 0) e.Cancel = true; else { abreDoc.Enabled = docs.SelectedItems.Count == 1; comprimeDoc.Enabled = !ocupado && DocsEscolhidos().Count > 0; } };
+        menuDoc.Opening += (s, e) => { if (docs.SelectedItems.Count == 0) e.Cancel = true; else { abreDoc.Enabled = docs.SelectedItems.Count == 1; var l = DocsEscolhidos(); comprimeDoc.Enabled = !ocupado && l.Count > 0; comprimeDoc.Text = l.Count == 0 || l.All(c => Path.GetExtension(c).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) ? "Comprimir PDF" : "Transformar em PDF comprimido"; } };
         var comprimeDossie = menuCliente.Items.Add("Comprimir dossiê", null, delegate { if (Atual() != null) ComprimePdfs(new List<string> { Atual().Dossie }); });
         menuCliente.Items.Add("Abrir pasta", null, delegate { if (Atual() != null) Abre(Atual().Pasta); });
         menuCliente.Opening += (s, e) => { if (Atual() == null) e.Cancel = true; else { comprimeDossie.Enabled = !ocupado && Atual().Feito != null; comprimeDossie.Text = Atual().Feito != null ? "Comprimir dossiê" : "Comprimir dossiê (ainda não tem)"; } };
@@ -182,9 +183,17 @@ class Tela : Form
     }
 
     // Lê em segundo plano, pasta por pasta: a rede pode demorar ou estar fora do ar, e a tela não trava.
+    void AtualizaLista()
+    {
+        if (ocupado || lendo) return;
+        antes = new HashSet<string>(clientes.Select(c => c.Pasta), StringComparer.OrdinalIgnoreCase);
+        Diz("Procurando clientes novos...", Azul); Recarrega();
+    }
+    HashSet<string> antes; // clientes que já estavam na lista quando a pessoa pediu para atualizar
+
     void Recarrega()
     {
-        int vez = ++leitura; lendo = true; avisoRede = "";
+        int vez = ++leitura; lendo = true; avisoRede = ""; Botoes();
         var raizes = Config.Pastas;
         var t = new Thread(() =>
         {
@@ -205,9 +214,14 @@ class Tela : Form
             Tenta(() =>
             {
                 if (vez != leitura) return;
-                lendo = false; lidoEm = DateTime.Now;
+                lendo = false; lidoEm = DateTime.Now; Botoes();
                 avisoRede = fora.Count > 0 ? "Sem acesso a " + string.Join(", ", fora) : "";
                 if (!ocupado) { if (raizes.Count == 0) Troca(new List<Cliente>(), null); Conta(); }
+                if (antes == null || ocupado) { antes = null; return; }
+                var novos = clientes.Where(c => !antes.Contains(c.Pasta)).ToList(); antes = null;
+                if (fora.Count > 0) Diz("Lista atualizada, mas sem acesso a " + string.Join(", ", fora), Laranja);
+                else if (novos.Count == 0) Diz("Lista atualizada. Nenhum cliente novo.", Verde);
+                else Diz("Lista atualizada. " + (novos.Count == 1 ? "1 cliente novo: " : novos.Count + " clientes novos: ") + string.Join(", ", novos.Select(c => c.Nome)), Verde);
             });
         });
         t.IsBackground = true; t.Start();
@@ -321,6 +335,7 @@ class Tela : Form
         todos.Enabled = !ocupado && lista.Items.Count > 0;
         var l = Escolhidos(); string quantos = marcados.Count > 0 ? " (" + marcados.Count + ")" : "";
         conforme.Text = "Mandar para conforme" + quantos; conforme.Enabled = !ocupado && l.Any(x => !EstaEm(x, Motor.Conforme));
+        relista.Enabled = !ocupado && !lendo; relista.Text = lendo ? "Atualizando..." : "Atualizar lista";
         mover.Enabled = !ocupado && l.Count > 0;
         atualizar.Enabled = !ocupado; abrir.Enabled = c != null && c.Feito != null; pasta.Enabled = c != null;
         pastas.Enabled = onde.Enabled = busca.Enabled = lista.Enabled = docs.Enabled = semAntigos.Enabled = !ocupado;
@@ -342,7 +357,7 @@ class Tela : Form
 
     List<string> DocsEscolhidos()
     {
-        return docs.SelectedItems.Cast<ListViewItem>().Select(i => ((Doc)i.Tag).Caminho).Where(c => Path.GetExtension(c).Equals(".pdf", StringComparison.OrdinalIgnoreCase)).ToList();
+        return docs.SelectedItems.Cast<ListViewItem>().Select(i => ((Doc)i.Tag).Caminho).Where(Motor.DaParaComprimir).ToList();
     }
 
     void ComprimePdfs(List<string> l)

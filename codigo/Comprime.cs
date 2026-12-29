@@ -1,4 +1,4 @@
-// "Comprimir PDF" do botão direito do Windows: janela pequena que comprime os arquivos escolhidos e mostra o resultado.
+// "Comprimir PDF" e "Transformar em PDF comprimido" do botão direito do Windows: janela pequena que comprime os arquivos escolhidos e mostra o resultado.
 // O Windows abre um programa por arquivo. Cada um deixa o caminho numa fila, e só o primeiro mostra a janela e faz todos.
 using System;
 using System.Collections.Generic;

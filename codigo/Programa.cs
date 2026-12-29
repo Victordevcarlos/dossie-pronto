@@ -35,9 +35,10 @@ static class Config
 
 static class Programa
 {
-    public const string Versao = "1.6.0"; // muda a cada publicação
-    const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto",
-        Menu = @"Software\Classes\SystemFileAssociations\.pdf\shell\DossieProntoComprimir"; // botão direito nos PDFs
+    public const string Versao = "1.7.0"; // muda a cada publicação
+    const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto";
+    // Botão direito do Windows, para cada tipo de arquivo que dá para comprimir.
+    static string Menu(string extensao) { return @"Software\Classes\SystemFileAssociations\" + extensao + @"\shell\DossieProntoComprimir"; }
     static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
     static string[] Atalhos
     {
@@ -85,9 +86,9 @@ static class Programa
                 k.SetValue("DisplayIcon", Destino); k.SetValue("UninstallString", "\"" + Destino + "\" --desinstalar");
                 k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
             }
-            using (var k = Registry.CurrentUser.CreateSubKey(Menu))
+            foreach (string x in new[] { ".pdf" }.Concat(Motor.Convertidos)) using (var k = Registry.CurrentUser.CreateSubKey(Menu(x)))
             {
-                k.SetValue("MUIVerb", "Comprimir PDF"); k.SetValue("Icon", "\"" + Destino + "\",0");
+                k.SetValue("MUIVerb", x == ".pdf" ? "Comprimir PDF" : "Transformar em PDF comprimido"); k.SetValue("Icon", "\"" + Destino + "\",0");
                 using (var c = k.CreateSubKey("command")) c.SetValue("", "\"" + Destino + "\" --comprimir \"%1\"");
             }
             TiraNomeAntigo();
@@ -146,7 +147,8 @@ static class Programa
     {
         if (MessageBox.Show("Remover o Dossiê Pronto?\n\nOs dossiês e documentos dos clientes não são apagados.", "Dossiê Pronto", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         foreach (string a in Atalhos) if (File.Exists(a)) File.Delete(a);
-        Registry.CurrentUser.DeleteSubKeyTree(Chave, false); Registry.CurrentUser.DeleteSubKeyTree(Menu, false);
+        Registry.CurrentUser.DeleteSubKeyTree(Chave, false); 
+        foreach (string x in new[] { ".pdf" }.Concat(Motor.Convertidos)) Registry.CurrentUser.DeleteSubKeyTree(Menu(x), false);
         // O programa não apaga a si mesmo aberto: o cmd espera ele fechar e apaga só este arquivo e a pasta vazia.
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Destino + "\" & rd \"" + Path.GetDirectoryName(Destino) + "\"")
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });

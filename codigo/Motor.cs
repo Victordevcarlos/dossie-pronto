@@ -198,7 +198,7 @@ static class Motor
         foreach (var d in docs)
         {
             string limpo = Limpa(Path.GetFileNameWithoutExtension(d.Nome));
-            if (SemComprimido(limpo) != limpo) comprimidos.Add(Path.GetDirectoryName(d.Caminho) + "|" + SemComprimido(limpo));
+            if (EhComprimido(limpo)) comprimidos.Add(Path.GetDirectoryName(d.Caminho) + "|" + limpo);
             var m = Regex.Match(SemComprimido(limpo), "^(.*?)[ _-]+ASSINAD[AO]$");
             if (m.Success) assinados.Add(d.Parte + "|" + m.Groups[1].Value.Trim());
         }
@@ -231,7 +231,7 @@ static class Motor
 
             if (!Aceitos.Contains(Path.GetExtension(d.Nome).ToLowerInvariant())) { d.Entra = false; d.Motivo = "não é PDF nem foto"; }
             else if (assinados.Contains(d.Parte + "|" + SemComprimido(Limpa(baseNome)).Trim())) { d.Entra = false; d.Motivo = "já tem o assinado"; }
-            else if (Path.GetExtension(limpo) == ".PDF" && comprimidos.Contains(Path.GetDirectoryName(d.Caminho) + "|" + Limpa(baseNome))) { d.Entra = false; d.Motivo = "já tem o comprimido"; }
+            else if (comprimidos.Contains(Path.GetDirectoryName(d.Caminho) + "|" + Limpa(NomeComprimido(d.Caminho)))) { d.Entra = false; d.Motivo = "já tem o comprimido"; }
             else
             {
                 bool velha = Regex.IsMatch(limpo, "SIMULACAO ANTERIOR|ANTERIOR.*SIMULACAO"), semAss = Regex.IsMatch(limpo, "SEM ASSINATURA|NAO ASSINAD");
@@ -240,9 +240,10 @@ static class Motor
                 else if (limpo.Contains("VENCID")) d.Aviso = "vencido";
                 else if (limpo.Contains("ERRAD")) d.Aviso = "documento errado";
                 else if (limpo.Contains("SEM NOME")) d.Aviso = "sem nome";
-                if (SemComprimido(Limpa(baseNome)) != Limpa(baseNome))
+                if (EhComprimido(Limpa(baseNome)))
                 {
-                    string original = Path.Combine(Path.GetDirectoryName(d.Caminho), baseNome.Substring(0, baseNome.LastIndexOf(" - ")) + ".pdf");
+                    string de = baseNome.Substring(0, baseNome.LastIndexOf(" - ")); var ext = Regex.Match(de, @"^(.*) \((\w+)\)$");
+                    string original = Path.Combine(Path.GetDirectoryName(d.Caminho), ext.Success && Convertidos.Contains("." + ext.Groups[2].Value.ToLowerInvariant()) ? ext.Groups[1].Value + "." + ext.Groups[2].Value : de + ".pdf");
                     if (File.Exists(original) && File.GetLastWriteTimeUtc(original) > File.GetLastWriteTimeUtc(d.Caminho).AddSeconds(2)) d.Aviso = "o original mudou: comprima de novo";
                 }
                 if (semAntigos && (velha || semAss)) { d.Entra = false; d.Motivo = d.Aviso; }
@@ -288,7 +289,7 @@ static class Motor
             }
             // O que sobra: nome de quem não está na pasta, ou um banco fora da lista.
             string resto = string.Join(" ", Palavras(texto).Where(w => !pessoas.Contains(w) && !doCliente.Contains(w)
-                && !Regex.IsMatch(w, @"^(EXTRATOS?|BANCARIO|BANCO|CONTA|CORRENTE|COMPRIMIDO|DE|DO|DA|E|\d+)$")));
+                && !Regex.IsMatch(w, @"^(EXTRATOS?|BANCARIO|BANCO|CONTA|CORRENTE|COMPRIMIDO|JPE?G|PNG|DE|DO|DA|E|\d+)$")));
             return new { d, ano, mes, quem, pessoa = quem < 0 ? resto : "", banco = banco ?? (quem < 0 ? "" : resto) };
         }).ToList();
 
@@ -387,21 +388,38 @@ static class Motor
 
     // ----- comprimir -----
 
-    static string SemComprimido(string limpo) { return Regex.Replace(limpo, " - COMPRIMIDO$", ""); }
+    /// O que vira PDF antes de comprimir. Word, Excel e PowerPoint dependem do Office (ou LibreOffice) do computador.
+    public static readonly string[] Convertidos = { ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp",
+        ".doc", ".docx", ".odt", ".rtf", ".txt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx" };
+    public static bool DaParaComprimir(string arquivo)
+    {
+        string e = Path.GetExtension(arquivo).ToLowerInvariant();
+        return (e == ".pdf" || Convertidos.Contains(e)) && !EhComprimido(Limpa(Path.GetFileNameWithoutExtension(arquivo)));
+    }
+
+    // "CNH.pdf" -> "CNH - comprimido"; "CNH.jpg" -> "CNH (jpg) - comprimido", para não confundir com o de um PDF de mesmo nome.
+    static string NomeComprimido(string arquivo)
+    {
+        string e = Path.GetExtension(arquivo).TrimStart(new[] { '.' }).ToLowerInvariant();
+        return Path.GetFileNameWithoutExtension(arquivo) + (e == "pdf" ? "" : " (" + e + ")") + " - comprimido";
+    }
+    static bool EhComprimido(string limpo) { return limpo.EndsWith(" - COMPRIMIDO", StringComparison.Ordinal); }
+    static string SemComprimido(string limpo) { return Regex.Replace(limpo, @"( \((JPE?G|PNG|HEI[CF]|WEBP|TIFF?|BMP|DOCX?|ODT|RTF|TXT|XLSX?|ODS|PPTX?)\))? - COMPRIMIDO$", ""); }
 
     public class Comprimido
     {
         public string Novo; public long Antes, Depois; // Novo null: já estava no menor tamanho
         static string MB(long b) { return (b / 1048576.0).ToString(b < 104858 ? "0.00" : "0.0") + " MB"; }
-        public string Texto { get { return Novo == null ? "já está no menor tamanho (" + MB(Antes) + ")" : MB(Antes) + " -> " + MB(Depois); } }
+        public string Texto { get { return Novo == null ? "já está no menor tamanho (" + MB(Antes) + ")" : (Convertido ? "virou PDF, " : "") + MB(Antes) + " -> " + MB(Depois); } }
+        public bool Convertido;
     }
 
-    /// Cria "NOME - comprimido.pdf" ao lado do original, que não muda.
-    public static Comprimido Comprime(string pdf)
+    /// Cria o PDF comprimido ao lado do original, que não muda. O que não é PDF vira PDF antes.
+    public static Comprimido Comprime(string arquivo)
     {
-        if (!Path.GetExtension(pdf).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) throw new Falha("Só dá para comprimir PDF.");
-        string nome = Path.GetFileNameWithoutExtension(pdf);
-        if (SemComprimido(Limpa(nome)) != Limpa(nome)) throw new Falha("Este já é o comprimido.");
+        bool ehPdf = Path.GetExtension(arquivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+        if (EhComprimido(Limpa(Path.GetFileNameWithoutExtension(arquivo)))) throw new Falha("Este já é o comprimido.");
+        if (!DaParaComprimir(arquivo)) throw new Falha("Não sei transformar esse tipo de arquivo em PDF.");
         var exes = Filee();
         if (exes.Count == 0) throw new Falha("Não encontrei o Filee instalado neste computador.");
         string tmp = Path.Combine(Path.GetTempPath(), "dossie-" + Guid.NewGuid().ToString("N"));
@@ -410,14 +428,21 @@ static class Motor
         {
             foreach (string exe in exes)
             {
-                bool ok;
+                bool ok; string pdf = arquivo;
+                if (!ehPdf)
+                {
+                    string meio = Path.Combine(tmp, "pdf"); Directory.CreateDirectory(meio);
+                    if (Roda(exe, "to-pdf", meio, new[] { arquivo }, out ok) == 2) continue;
+                    pdf = Directory.GetFiles(meio, "*.pdf").FirstOrDefault();
+                    if (!ok || pdf == null) throw new Falha("Não consegui transformar em PDF. O arquivo pode estar corrompido, aberto ou com senha, ou falta o Word/Excel neste computador.");
+                }
                 if (Roda(exe, "compress-pdf", tmp, new[] { pdf }, out ok) == 2) continue; // este Filee não comprime
                 string feito = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
                 if (!ok || feito == null) throw new Falha("Não consegui comprimir. O arquivo está corrompido ou com senha.");
-                var r = new Comprimido { Antes = new FileInfo(pdf).Length, Depois = new FileInfo(feito).Length };
-                if (r.Depois > r.Antes * 0.95) return r; // ganho pequeno não vale outro arquivo na pasta
-                string pasta = Path.GetDirectoryName(pdf), parcial = Path.Combine(pasta, "~comprimido-" + Guid.NewGuid().ToString("N") + ".tmp");
-                r.Novo = Path.Combine(pasta, nome + " - comprimido.pdf");
+                var r = new Comprimido { Antes = new FileInfo(arquivo).Length, Depois = new FileInfo(feito).Length, Convertido = !ehPdf };
+                if (ehPdf && r.Depois > r.Antes * 0.95) return r; // ganho pequeno não vale outro arquivo na pasta
+                string pasta = Path.GetDirectoryName(arquivo), parcial = Path.Combine(pasta, "~comprimido-" + Guid.NewGuid().ToString("N") + ".tmp");
+                r.Novo = Path.Combine(pasta, NomeComprimido(arquivo) + ".pdf");
                 try { File.Copy(feito, parcial); if (File.Exists(r.Novo)) File.Delete(r.Novo); File.Move(parcial, r.Novo); }
                 catch (Exception e)
                 {
