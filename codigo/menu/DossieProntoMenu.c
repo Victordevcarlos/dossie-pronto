@@ -142,6 +142,10 @@ static int KindOf(IShellItemArray *items)
     return kind;
 }
 
+// PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY e PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_DISABLE_PROCESS_TREE.
+#define ATTRIBUTE_APP_POLICY 0x20012
+#define KEEP_IN_PACKAGE 0x02
+
 /// Starts the program with the given command line and returns without waiting for it.
 static HRESULT StartApp(const WCHAR *exe, WCHAR *commandLine)
 {
@@ -150,13 +154,35 @@ static HRESULT StartApp(const WCHAR *exe, WCHAR *commandLine)
     for (int i = lstrlenW(folder) - 1; i >= 0 && folder[i] != L'\\'; i--)
         folder[i] = 0;
 
-    STARTUPINFOW startup;
+    // Sem pedir nada, o Windows solta o programa do pacote só pela metade, porque ele está na pasta do pacote. Nesse estado,
+    // a primeira thread que termina entra em laço dentro do Windows e a janela trava. Mantido no pacote, ele funciona normal.
+    DWORD policy = KEEP_IN_PACKAGE;
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+    LPPROC_THREAD_ATTRIBUTE_LIST attributes = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size);
+    if (!attributes)
+        return E_OUTOFMEMORY;
+    if (!InitializeProcThreadAttributeList(attributes, 1, 0, &size))
+    {
+        HRESULT failed = HRESULT_FROM_WIN32(GetLastError());
+        HeapFree(GetProcessHeap(), 0, attributes);
+        return failed;
+    }
+
+    STARTUPINFOEXW startup;
     PROCESS_INFORMATION process;
     ZeroMemory(&startup, sizeof(startup));
     ZeroMemory(&process, sizeof(process));
-    startup.cb = sizeof(startup);
-    if (!CreateProcessW(exe, commandLine, NULL, NULL, FALSE, 0, NULL, folder, &startup, &process))
-        return HRESULT_FROM_WIN32(GetLastError());
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.lpAttributeList = attributes;
+    HRESULT hr = S_OK;
+    if (!UpdateProcThreadAttribute(attributes, 0, ATTRIBUTE_APP_POLICY, &policy, sizeof(policy), NULL, NULL)
+        || !CreateProcessW(exe, commandLine, NULL, NULL, FALSE, EXTENDED_STARTUPINFO_PRESENT, NULL, folder, &startup.StartupInfo, &process))
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    DeleteProcThreadAttributeList(attributes);
+    HeapFree(GetProcessHeap(), 0, attributes);
+    if (FAILED(hr))
+        return hr;
     // Explorer owns the foreground; let the program bring its window to the front.
     AllowSetForegroundWindow(process.dwProcessId);
     CloseHandle(process.hThread);
