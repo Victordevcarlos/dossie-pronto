@@ -67,7 +67,7 @@ static class Motor
         return Partes.FirstOrDefault(p => n.StartsWith(p.Substring(0, 5), StringComparison.Ordinal));
     }
 
-    static bool EhDossie(string nome) { return Regex.IsMatch(Limpa(nome), @"^DOSSIE|- DOSSIE\.PDF$"); }
+    static bool EhDossie(string nome) { return Regex.IsMatch(Limpa(nome), @"^DOSSIE|- DOSSIE( - COMPRIMIDO)?\.PDF$"); }
 
     // ----- clientes -----
 
@@ -193,10 +193,13 @@ static class Motor
         docs.RemoveAll(d => EhDossie(d.Nome) || Regex.IsMatch(Limpa(d.Nome), @"^(DESKTOP\.INI|THUMBS\.DB|~\$.*)$"));
 
         // "X.pdf" sai quando existe "X - assinado.pdf" na mesma parte.
-        var assinados = new HashSet<string>();
+        // Com "X - comprimido.pdf" na mesma pasta, vai só o comprimido.
+        var assinados = new HashSet<string>(); var comprimidos = new HashSet<string>();
         foreach (var d in docs)
         {
-            var m = Regex.Match(Limpa(Path.GetFileNameWithoutExtension(d.Nome)), "^(.*?)[ _-]+ASSINAD[AO]$");
+            string limpo = Limpa(Path.GetFileNameWithoutExtension(d.Nome));
+            if (SemComprimido(limpo) != limpo) comprimidos.Add(Path.GetDirectoryName(d.Caminho) + "|" + SemComprimido(limpo));
+            var m = Regex.Match(SemComprimido(limpo), "^(.*?)[ _-]+ASSINAD[AO]$");
             if (m.Success) assinados.Add(d.Parte + "|" + m.Groups[1].Value.Trim());
         }
 
@@ -227,7 +230,8 @@ static class Motor
             d.Chave = string.Format("{0}{1:00}{2:00}{3:00}", Array.IndexOf(Partes, d.Parte), bloco, quem, tipo);
 
             if (!Aceitos.Contains(Path.GetExtension(d.Nome).ToLowerInvariant())) { d.Entra = false; d.Motivo = "não é PDF nem foto"; }
-            else if (assinados.Contains(d.Parte + "|" + Limpa(baseNome).Trim())) { d.Entra = false; d.Motivo = "já tem o assinado"; }
+            else if (assinados.Contains(d.Parte + "|" + SemComprimido(Limpa(baseNome)).Trim())) { d.Entra = false; d.Motivo = "já tem o assinado"; }
+            else if (Path.GetExtension(limpo) == ".PDF" && comprimidos.Contains(Path.GetDirectoryName(d.Caminho) + "|" + Limpa(baseNome))) { d.Entra = false; d.Motivo = "já tem o comprimido"; }
             else
             {
                 bool velha = Regex.IsMatch(limpo, "SIMULACAO ANTERIOR|ANTERIOR.*SIMULACAO"), semAss = Regex.IsMatch(limpo, "SEM ASSINATURA|NAO ASSINAD");
@@ -236,6 +240,11 @@ static class Motor
                 else if (limpo.Contains("VENCID")) d.Aviso = "vencido";
                 else if (limpo.Contains("ERRAD")) d.Aviso = "documento errado";
                 else if (limpo.Contains("SEM NOME")) d.Aviso = "sem nome";
+                if (SemComprimido(Limpa(baseNome)) != Limpa(baseNome))
+                {
+                    string original = Path.Combine(Path.GetDirectoryName(d.Caminho), baseNome.Substring(0, baseNome.LastIndexOf(" - ")) + ".pdf");
+                    if (File.Exists(original) && File.GetLastWriteTimeUtc(original) > File.GetLastWriteTimeUtc(d.Caminho).AddSeconds(2)) d.Aviso = "o original mudou: comprima de novo";
+                }
                 if (semAntigos && (velha || semAss)) { d.Entra = false; d.Motivo = d.Aviso; }
             }
         }
@@ -279,7 +288,7 @@ static class Motor
             }
             // O que sobra: nome de quem não está na pasta, ou um banco fora da lista.
             string resto = string.Join(" ", Palavras(texto).Where(w => !pessoas.Contains(w) && !doCliente.Contains(w)
-                && !Regex.IsMatch(w, @"^(EXTRATOS?|BANCARIO|BANCO|CONTA|CORRENTE|DE|DO|DA|E|\d+)$")));
+                && !Regex.IsMatch(w, @"^(EXTRATOS?|BANCARIO|BANCO|CONTA|CORRENTE|COMPRIMIDO|DE|DO|DA|E|\d+)$")));
             return new { d, ano, mes, quem, pessoa = quem < 0 ? resto : "", banco = banco ?? (quem < 0 ? "" : resto) };
         }).ToList();
 
@@ -361,6 +370,7 @@ static class Motor
                         File.Copy(pdf, novo, true);
                         if (File.Exists(c.Dossie)) File.Delete(c.Dossie);
                         File.Move(novo, c.Dossie);
+                        File.Delete(Path.Combine(c.Pasta, c.Nome + " - DOSSIE - comprimido.pdf")); // era do dossiê anterior
                     }
                     catch (Exception e)
                     {
@@ -371,6 +381,53 @@ static class Motor
                     return c.Dossie;
                 }
             throw new Falha("O Filee não respondeu. Abra o Filee uma vez e tente de novo.");
+        }
+        finally { try { Directory.Delete(tmp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    // ----- comprimir -----
+
+    static string SemComprimido(string limpo) { return Regex.Replace(limpo, " - COMPRIMIDO$", ""); }
+
+    public class Comprimido
+    {
+        public string Novo; public long Antes, Depois; // Novo null: já estava no menor tamanho
+        static string MB(long b) { return (b / 1048576.0).ToString(b < 104858 ? "0.00" : "0.0") + " MB"; }
+        public string Texto { get { return Novo == null ? "já está no menor tamanho (" + MB(Antes) + ")" : MB(Antes) + " -> " + MB(Depois); } }
+    }
+
+    /// Cria "NOME - comprimido.pdf" ao lado do original, que não muda.
+    public static Comprimido Comprime(string pdf)
+    {
+        if (!Path.GetExtension(pdf).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) throw new Falha("Só dá para comprimir PDF.");
+        string nome = Path.GetFileNameWithoutExtension(pdf);
+        if (SemComprimido(Limpa(nome)) != Limpa(nome)) throw new Falha("Este já é o comprimido.");
+        var exes = Filee();
+        if (exes.Count == 0) throw new Falha("Não encontrei o Filee instalado neste computador.");
+        string tmp = Path.Combine(Path.GetTempPath(), "dossie-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            foreach (string exe in exes)
+            {
+                bool ok;
+                if (Roda(exe, "compress-pdf", tmp, new[] { pdf }, out ok) == 2) continue; // este Filee não comprime
+                string feito = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
+                if (!ok || feito == null) throw new Falha("Não consegui comprimir. O arquivo está corrompido ou com senha.");
+                var r = new Comprimido { Antes = new FileInfo(pdf).Length, Depois = new FileInfo(feito).Length };
+                if (r.Depois > r.Antes * 0.95) return r; // ganho pequeno não vale outro arquivo na pasta
+                string pasta = Path.GetDirectoryName(pdf), parcial = Path.Combine(pasta, "~comprimido-" + Guid.NewGuid().ToString("N") + ".tmp");
+                r.Novo = Path.Combine(pasta, nome + " - comprimido.pdf");
+                try { File.Copy(feito, parcial); if (File.Exists(r.Novo)) File.Delete(r.Novo); File.Move(parcial, r.Novo); }
+                catch (Exception e)
+                {
+                    if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+                    try { File.Delete(parcial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    throw new Falha("Não consegui salvar. Veja se o comprimido está aberto, ou se você pode gravar nessa pasta. (" + e.Message.Trim() + ")");
+                }
+                return r;
+            }
+            throw new Falha("O Filee deste computador não tem a opção de comprimir. Atualize o Filee.");
         }
         finally { try { Directory.Delete(tmp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

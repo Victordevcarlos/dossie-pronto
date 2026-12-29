@@ -34,6 +34,13 @@ Selecione o cliente e clique em **Mandar para conforme**. A pasta dele vai para 
 
 O programa reconhece como situação as pastas que começam com número (`01 conforme`, `02 - SEM ANDAMENTO`). As pastas de mês, como `12 - DEZEMBRO`, não contam.
 
+## Como comprimir um PDF
+
+- **No programa:** clique com o botão direito em um documento e escolha **Comprimir PDF**, ou em um cliente e escolha **Comprimir dossiê**.
+- **No Windows:** clique com o botão direito em qualquer PDF e escolha **Comprimir PDF**. No Windows 11, fica em **Mostrar mais opções**.
+
+O original não muda. O arquivo menor fica ao lado, como `NOME - comprimido.pdf`, e o dossiê passa a usar só ele. Se o original for trocado depois, o programa avisa para comprimir de novo. Ao juntar o dossiê outra vez, o dossiê comprimido antigo é apagado. A compressão reduz a qualidade das imagens, então confira se o documento continua legível.
+
 ## Como organizar a pasta do cliente
 
 ```

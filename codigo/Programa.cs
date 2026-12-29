@@ -35,8 +35,9 @@ static class Config
 
 static class Programa
 {
-    public const string Versao = "1.5.1"; // muda a cada publicação
-    const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto";
+    public const string Versao = "1.6.0"; // muda a cada publicação
+    const string Nome = "Dossiê Pronto", Chave = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DossiePronto",
+        Menu = @"Software\Classes\SystemFileAssociations\.pdf\shell\DossieProntoComprimir"; // botão direito nos PDFs
     static string Destino { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DossiePronto", "Dossie Pronto.exe"); } }
     static string[] Atalhos
     {
@@ -54,6 +55,7 @@ static class Programa
         try { SetProcessDPIAware(); } catch (Exception) { }
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         if (args.Contains("--atualizar")) { Instala(true); return; }
+        if (args.Contains("--comprimir")) { Comprime.Abre(args.Where(a => a != "--comprimir").ToArray()); return; }
         if (args.Contains("--desinstalar")) { Desinstala(); return; }
         if (!args.Contains("--sem-instalar") && !Application.ExecutablePath.Equals(Destino, StringComparison.OrdinalIgnoreCase)) { Instala(false); return; }
         // Erro inesperado: mostra a mensagem e guarda o detalhe, em vez de fechar o programa.
@@ -82,6 +84,11 @@ static class Programa
                 k.SetValue("DisplayName", "Dossiê Pronto"); k.SetValue("DisplayVersion", Versao);
                 k.SetValue("DisplayIcon", Destino); k.SetValue("UninstallString", "\"" + Destino + "\" --desinstalar");
                 k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
+            }
+            using (var k = Registry.CurrentUser.CreateSubKey(Menu))
+            {
+                k.SetValue("MUIVerb", "Comprimir PDF"); k.SetValue("Icon", "\"" + Destino + "\",0");
+                using (var c = k.CreateSubKey("command")) c.SetValue("", "\"" + Destino + "\" --comprimir \"%1\"");
             }
             TiraNomeAntigo();
             Process.Start(Destino, atualizando ? "--atualizado" : "");
@@ -139,7 +146,7 @@ static class Programa
     {
         if (MessageBox.Show("Remover o Dossiê Pronto?\n\nOs dossiês e documentos dos clientes não são apagados.", "Dossiê Pronto", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         foreach (string a in Atalhos) if (File.Exists(a)) File.Delete(a);
-        Registry.CurrentUser.DeleteSubKeyTree(Chave, false);
+        Registry.CurrentUser.DeleteSubKeyTree(Chave, false); Registry.CurrentUser.DeleteSubKeyTree(Menu, false);
         // O programa não apaga a si mesmo aberto: o cmd espera ele fechar e apaga só este arquivo e a pasta vazia.
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Destino + "\" & rd \"" + Path.GetDirectoryName(Destino) + "\"")
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });

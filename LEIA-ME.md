@@ -15,6 +15,7 @@ Usa o Filee instalado no computador para juntar.
 | `Motor.cs` | Ordem dos documentos, regras de nome, extratos e chamada do Filee |
 | `Tela.cs` | Janela principal e janela de pastas |
 | `Atualiza.cs` | Aviso de versão nova pelo GitHub |
+| `Comprime.cs` | Janela do "Comprimir PDF" do botão direito do Windows |
 | `Programa.cs` | Instalação, atalhos, configurações e número da versão |
 
 Para gerar o instalador no Windows: `codigo\COMPILAR.cmd`.

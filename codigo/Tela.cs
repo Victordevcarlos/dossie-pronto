@@ -119,6 +119,15 @@ class Tela : Form
         docs.ItemCheck += (s, e) => { if (!enchendo && ((Doc)docs.Items[e.Index].Tag).Motivo == "não é PDF nem foto") e.NewValue = CheckState.Unchecked; };
         docs.ItemChecked += (s, e) => { if (!enchendo) { escolha[((Doc)e.Item.Tag).Caminho] = e.Item.Checked; Contagem(); } };
         docs.DoubleClick += delegate { if (docs.SelectedItems.Count > 0) Abre(((Doc)docs.SelectedItems[0].Tag).Caminho); };
+        // Botão direito: comprimir o documento, ou o dossiê do cliente.
+        var menuDoc = new ContextMenuStrip(); var menuCliente = new ContextMenuStrip();
+        var abreDoc = menuDoc.Items.Add("Abrir", null, delegate { if (docs.SelectedItems.Count > 0) Abre(((Doc)docs.SelectedItems[0].Tag).Caminho); });
+        var comprimeDoc = menuDoc.Items.Add("Comprimir PDF", null, delegate { ComprimePdfs(DocsEscolhidos()); });
+        menuDoc.Opening += (s, e) => { if (docs.SelectedItems.Count == 0) e.Cancel = true; else { abreDoc.Enabled = docs.SelectedItems.Count == 1; comprimeDoc.Enabled = !ocupado && DocsEscolhidos().Count > 0; } };
+        var comprimeDossie = menuCliente.Items.Add("Comprimir dossiê", null, delegate { if (Atual() != null) ComprimePdfs(new List<string> { Atual().Dossie }); });
+        menuCliente.Items.Add("Abrir pasta", null, delegate { if (Atual() != null) Abre(Atual().Pasta); });
+        menuCliente.Opening += (s, e) => { if (Atual() == null) e.Cancel = true; else { comprimeDossie.Enabled = !ocupado && Atual().Feito != null; comprimeDossie.Text = Atual().Feito != null ? "Comprimir dossiê" : "Comprimir dossiê (ainda não tem)"; } };
+        docs.ContextMenuStrip = menuDoc; lista.ContextMenuStrip = menuCliente;
         semAntigos.CheckedChanged += delegate { Config.SemAntigos = semAntigos.Checked; escolha.Clear(); MostraDocs(); };
         juntar.Click += delegate { JuntaEscolhidos(); };
         todos.Click += delegate
@@ -329,6 +338,38 @@ class Tela : Form
         if (ocupado) return;
         var l = Escolhidos();
         if (l.Count > 0) Junta(l);
+    }
+
+    List<string> DocsEscolhidos()
+    {
+        return docs.SelectedItems.Cast<ListViewItem>().Select(i => ((Doc)i.Tag).Caminho).Where(c => Path.GetExtension(c).Equals(".pdf", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    void ComprimePdfs(List<string> l)
+    {
+        if (ocupado || l.Count == 0) return;
+        ocupado = true; barra.Visible = true; barra.Style = ProgressBarStyle.Marquee; Botoes();
+        var t = new Thread(() =>
+        {
+            var erros = new List<string>(); string ultimo = ""; int bons = 0; var trocas = new Dictionary<string, string>();
+            foreach (string p in l)
+            {
+                string nome = Path.GetFileName(p);
+                Na(() => Diz("Comprimindo " + nome + "...", Azul));
+                try { var c = Motor.Comprime(p); bons++; ultimo = nome + ": " + c.Texto; if (c.Novo != null) trocas[p] = c.Novo; }
+                catch (Exception e) { erros.Add(nome + ": " + (e is Falha ? e.Message : "Erro: " + e.Message)); }
+            }
+            Na(() =>
+            {
+                ocupado = false; barra.Style = ProgressBarStyle.Blocks; barra.Visible = false;
+                // O que foi marcado ou desmarcado à mão passa para o comprimido.
+                foreach (var x in trocas) { bool v; if (escolha.TryGetValue(x.Key, out v)) { escolha.Remove(x.Key); escolha[x.Value] = v; } }
+                MostraDocs();
+                Diz(l.Count == 1 && bons == 1 ? ultimo + ". O original continua na pasta." : bons + " de " + l.Count + " comprimidos", erros.Count == 0 ? Verde : Laranja);
+                if (erros.Count > 0) MessageBox.Show(this, string.Join("\n\n", erros), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            });
+        });
+        t.IsBackground = true; t.Start();
     }
 
     static bool EstaEm(Cliente c, string situacao) { return Motor.Situacao(Path.GetDirectoryName(c.Pasta)) == situacao; }
