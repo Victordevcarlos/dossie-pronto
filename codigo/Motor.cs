@@ -112,6 +112,63 @@ static class Motor
         return ParteDe(c) != null ? Path.GetDirectoryName(c) ?? c : c;
     }
 
+    // ----- situação: "01- CONFORME", "02 - SEM ANDAMENTO", dentro da pasta do mês -----
+
+    public const string Conforme = "CONFORME";
+
+    /// "01- CONFORME" -> "CONFORME". null quando não é pasta de situação ("12 - DEZEMBRO" é mês).
+    public static string Situacao(string pasta)
+    {
+        string n = Limpa(Path.GetFileName(pasta.TrimEnd(new[] { '\\', '/' }))).Trim();
+        var m = Regex.Match(n, @"^\d{1,2}(\s*-\s*|\s+)(\D.*)$");
+        string s = m.Success ? m.Groups[2].Value.Trim() : n;
+        if (s == Conforme) return s;
+        return m.Success && !Meses.Any(x => s.StartsWith(x, StringComparison.Ordinal)) ? s : null;
+    }
+
+    /// Pasta do mês: a que guarda o cliente, sem contar a da situação.
+    public static string Grupo(Cliente c)
+    {
+        string pai = Path.GetDirectoryName(c.Pasta);
+        return Situacao(pai) != null ? Path.GetDirectoryName(pai) : pai;
+    }
+
+    /// Pastas de situação que existem no mês do cliente.
+    public static List<string> Situacoes(Cliente c)
+    {
+        return Directory.GetDirectories(Grupo(c)).Where(d => Situacao(d) != null
+            && !Directory.GetDirectories(d).Any(s => ParteDe(s) != null)).OrderBy(d => d, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// Move a pasta do cliente para a situação (null = volta para o mês). false: a pasta da situação não existe e "criar" é false.
+    public static bool Move(Cliente c, string situacao, bool criar)
+    {
+        try
+        {
+            string pai = Path.GetDirectoryName(c.Pasta), grupo = Grupo(c);
+            string destino = situacao == null ? grupo : Situacoes(c).FirstOrDefault(d => Situacao(d) == situacao);
+            if (destino == null)
+            {
+                if (!criar) return false;
+                Directory.CreateDirectory(destino = Path.Combine(grupo, "01- " + situacao));
+            }
+            if (destino.Equals(pai, StringComparison.OrdinalIgnoreCase)) return true;
+            string novo = Path.Combine(destino, Path.GetFileName(c.Pasta));
+            if (Directory.Exists(novo)) throw new Falha("Já existe uma pasta com esse nome em " + Path.GetFileName(destino) + ". Nada foi movido.");
+            Directory.Move(c.Pasta, novo); // mesmo disco: só troca o caminho, não copia os arquivos
+            if (Situacao(pai) != null) { int b = c.Local.LastIndexOf('\\'); c.Local = b < 0 ? "" : c.Local.Substring(0, b); }
+            if (situacao != null) c.Local = (c.Local == "" ? "" : c.Local + "\\") + Path.GetFileName(destino);
+            c.Pasta = novo;
+            return true;
+        }
+        catch (DirectoryNotFoundException) { throw new Falha("A pasta não está mais no lugar. Aperte F5 para atualizar a lista."); }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            throw new Falha("Não consegui mover. Veja se algum documento desse cliente está aberto em algum computador.\n(" + e.Message.Trim() + ")");
+        }
+    }
+
     // ----- documentos -----
 
     public static List<Doc> Documentos(string cliente, bool semAntigos)

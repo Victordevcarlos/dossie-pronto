@@ -17,7 +17,7 @@ class Tela : Form
     readonly ListView lista = new ListView(), docs = new ListView();
     readonly Label titulo = new Label(), estado = new Label(), dica = new Label();
     readonly CheckBox semAntigos = new CheckBox();
-    readonly Button juntar = new Button(), todos = new Button(), abrir = new Button(), pasta = new Button(), pastas = new Button();
+    readonly Button juntar = new Button(), todos = new Button(), abrir = new Button(), pasta = new Button(), pastas = new Button(), conforme = new Button(), mover = new Button();
     readonly ProgressBar barra = new ProgressBar();
     readonly TableLayoutPanel aviso = new TableLayoutPanel();
     readonly Label textoAviso = new Label();
@@ -42,7 +42,7 @@ class Tela : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         Font = new Font("Segoe UI", 10f);
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1180, 700); MinimumSize = new Size(900, 540);
+        ClientSize = new Size(1180, 700); MinimumSize = new Size(1000, 540);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Fundo; KeyPreview = true; AllowDrop = true;
 
         var topo = new TableLayoutPanel { Dock = DockStyle.Top, Height = 66, ColumnCount = 3, Padding = new Padding(14, 14, 14, 8) };
@@ -68,7 +68,8 @@ class Tela : Form
         semAntigos.Checked = Config.SemAntigos;
         var linha = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         Botao(juntar, "Juntar dossiê", true); Botao(todos, "Juntar todos", false); Botao(abrir, "Abrir dossiê", false); Botao(pasta, "Abrir pasta", false);
-        linha.Controls.AddRange(new Control[] { juntar, todos, abrir, pasta });
+        Botao(conforme, "Mandar para conforme", false); conforme.ForeColor = conforme.FlatAppearance.BorderColor = Verde; Botao(mover, "Mover para...", false);
+        linha.Controls.AddRange(new Control[] { juntar, todos, abrir, pasta, conforme, mover });
         var fim = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0) };
         fim.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); fim.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
         estado.Dock = DockStyle.Fill; estado.TextAlign = ContentAlignment.MiddleLeft; estado.AutoEllipsis = true;
@@ -128,10 +129,12 @@ class Tela : Form
         };
         abrir.Click += delegate { if (Atual() != null) Abre(Atual().Dossie); };
         pasta.Click += delegate { if (Atual() != null) Abre(Atual().Pasta); };
+        conforme.Click += delegate { Manda(Escolhidos().Where(c => !EstaEm(c, Motor.Conforme)).ToList(), Motor.Conforme, false); };
+        mover.Click += delegate { MenuMover(); };
         pastas.Click += delegate { using (var t = new TelaPastas()) if (t.ShowDialog(this) == DialogResult.OK) Recarrega(); };
         DragEnter += (s, e) => { if (!ocupado && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); BeginInvoke((Action)(() => Solta(f))); };
-        FormClosing += (s, e) => { if (ocupado) { e.Cancel = true; Diz("Espere terminar de juntar para fechar.", Laranja); } };
+        FormClosing += (s, e) => { if (ocupado) { e.Cancel = true; Diz("Espere terminar para fechar.", Laranja); } };
         lista.Resize += delegate { Colunas(lista); }; docs.Resize += delegate { Colunas(docs); };
         Shown += delegate { Colunas(lista); Colunas(docs); Recarrega(); busca.Focus(); if (soltos.Length > 0) Solta(soltos); };
         Activated += delegate { if (ocupado || lendo || clientes.Count == 0) return; if ((DateTime.Now - lidoEm).TotalSeconds > 60) Recarrega(); else MostraDocs(); };
@@ -307,16 +310,91 @@ class Tela : Form
         juntar.Enabled = !ocupado && (marcados.Count > 0 || c != null);
         todos.Text = "Juntar todos (" + lista.Items.Count + ")";
         todos.Enabled = !ocupado && lista.Items.Count > 0;
+        var l = Escolhidos(); string quantos = marcados.Count > 0 ? " (" + marcados.Count + ")" : "";
+        conforme.Text = "Mandar para conforme" + quantos; conforme.Enabled = !ocupado && l.Any(x => !EstaEm(x, Motor.Conforme));
+        mover.Enabled = !ocupado && l.Count > 0;
         atualizar.Enabled = !ocupado; abrir.Enabled = c != null && c.Feito != null; pasta.Enabled = c != null;
         pastas.Enabled = onde.Enabled = busca.Enabled = lista.Enabled = docs.Enabled = semAntigos.Enabled = !ocupado;
     }
 
+    // Os marcados; sem nenhum marcado, o cliente selecionado.
+    List<Cliente> Escolhidos()
+    {
+        var l = clientes.Where(c => marcados.Contains(c.Pasta)).ToList();
+        if (l.Count == 0 && Atual() != null) l.Add(Atual());
+        return l;
+    }
     void JuntaEscolhidos()
     {
         if (ocupado) return;
-        var l = clientes.Where(c => marcados.Contains(c.Pasta)).ToList();
-        if (l.Count == 0 && Atual() != null) l.Add(Atual());
+        var l = Escolhidos();
         if (l.Count > 0) Junta(l);
+    }
+
+    static bool EstaEm(Cliente c, string situacao) { return Motor.Situacao(Path.GetDirectoryName(c.Pasta)) == situacao; }
+
+    // Mostra as pastas de situação do mês do cliente e a volta para o mês.
+    void MenuMover()
+    {
+        var l = Escolhidos();
+        if (ocupado || l.Count == 0) return;
+        ocupado = true; Botoes(); Diz("Vendo as pastas...", Azul);
+        var t = new Thread(() =>
+        {
+            List<string> nomes = null; string erro = null;
+            try { nomes = l.GroupBy(c => Motor.Grupo(c), StringComparer.OrdinalIgnoreCase).SelectMany(g => Motor.Situacoes(g.First())).Select(d => Path.GetFileName(d)).ToList(); }
+            catch (Exception e) { erro = e.Message; }
+            Na(() =>
+            {
+                ocupado = false; Botoes();
+                if (erro != null) { Diz("Não consegui ver as pastas: " + erro, Laranja); return; }
+                Diz("", Color.Black);
+                var menu = new ContextMenuStrip { Font = Font };
+                foreach (var g in nomes.GroupBy(n => Motor.Situacao(n)))
+                {
+                    string s = g.Key;
+                    if (l.Any(c => !EstaEm(c, s))) menu.Items.Add(g.First(), null, delegate { Manda(l, s, false); });
+                }
+                if (l.Any(c => !EstaEm(c, null)))
+                    menu.Items.Add(l.Count == 1 ? "Voltar para " + Path.GetFileName(Motor.Grupo(l[0])) : "Voltar para a pasta do mês", null, delegate { Manda(l, null, false); });
+                if (menu.Items.Count == 0) Diz("Não há outra pasta de situação no mês desse cliente.", Laranja);
+                else menu.Show(mover, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
+            });
+        });
+        t.IsBackground = true; t.Start();
+    }
+
+    void Manda(List<Cliente> l, string situacao, bool criar)
+    {
+        if (ocupado || l.Count == 0) return;
+        string para = situacao ?? "a pasta do mês";
+        if (!criar && l.Count > 1 && MessageBox.Show(this, "Mover " + l.Count + " clientes para " + para + "?", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        ocupado = true; Botoes(); Diz("Movendo...", Azul);
+        var t = new Thread(() =>
+        {
+            var erros = new List<string>(); var falta = new List<Cliente>(); var foi = new Dictionary<string, string>();
+            foreach (var c in l)
+            {
+                string era = c.Pasta;
+                try { if (Motor.Move(c, situacao, criar)) foi[era] = c.Pasta; else falta.Add(c); }
+                catch (Exception e) { erros.Add((l.Count > 1 ? c.Nome + "\n" : "") + (e is Falha ? e.Message : "Erro: " + e.Message)); }
+            }
+            Na(() =>
+            {
+                ocupado = false; marcados.Clear();
+                // O que foi marcado ou desmarcado à mão acompanha a pasta nova.
+                foreach (var f in foi)
+                    foreach (string k in escolha.Keys.Where(k => k.StartsWith(f.Key + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+                    { bool v = escolha[k]; escolha.Remove(k); escolha[f.Value + k.Substring(f.Key.Length)] = v; }
+                Troca(clientes, l[0].Pasta); if (lendo) Recarrega();
+                if (foi.Count > 0) Diz(foi.Count == 1 ? l.First(c => foi.ContainsValue(c.Pasta)).Nome + " foi para " + Path.GetFileName(Path.GetDirectoryName(foi.Values.First())) : foi.Count + " clientes movidos", Verde);
+                else Diz("Nada foi movido.", Laranja);
+                if (erros.Count > 0) MessageBox.Show(this, string.Join("\n\n", erros), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (falta.Count > 0 && MessageBox.Show(this, "Não existe a pasta " + para + " em:\n\n" + string.Join("\n", falta.Select(c => Motor.Grupo(c)).Distinct()) + "\n\nCriar \"01- " + situacao + "\" e mover?",
+                    Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Manda(falta, situacao, true);
+            });
+        });
+        t.IsBackground = true; t.Start();
     }
 
     void Solta(string[] caminhos)

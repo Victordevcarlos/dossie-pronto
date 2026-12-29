@@ -24,6 +24,16 @@ O PDF fica na pasta do cliente, com o nome `NOME DO CLIENTE - DOSSIE.pdf`. Se j�
 
 Para fazer vários de uma vez, marque os clientes na lista ou use **Juntar todos**. Também dá para arrastar a pasta do cliente para a janela.
 
+## Como mudar o cliente de pasta
+
+Selecione o cliente e clique em **Mandar para conforme**. A pasta dele vai para a `01- CONFORME` do mesmo mês, sem precisar arrastar.
+
+- Para mandar vários de uma vez, marque os clientes antes de clicar.
+- **Mover para...** mostra as outras pastas do mês, como `02 - SEM ANDAMENTO`, e a opção de voltar para a pasta do mês.
+- Se já existir um cliente com o mesmo nome no destino, nada é movido.
+
+O programa reconhece como situação as pastas que começam com número (`01 conforme`, `02 - SEM ANDAMENTO`). As pastas de mês, como `12 - DEZEMBRO`, não contam.
+
 ## Como organizar a pasta do cliente
 
 ```
